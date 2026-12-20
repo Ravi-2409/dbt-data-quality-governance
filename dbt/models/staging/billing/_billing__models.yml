@@ -1,0 +1,71 @@
+version: 2
+
+models:
+  - name: stg_billing__invoices
+    description: Latest version of every invoice (status changes arrive as new raw rows).
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "period_end > period_start"
+    columns:
+      - name: invoice_id
+        data_tests: [unique, not_null]
+      - name: subscription_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__subscriptions')
+                field: subscription_id
+      - name: amount_cents
+        description: Invoice total in integer cents (source of truth for money).
+        data_tests:
+          - not_null
+          # Known upstream defect: a few negative totals. Detected here (warn),
+          # quarantined in int_billing__invoices_validated.
+          - is_positive:
+              config:
+                severity: warn
+      - name: invoice_date
+        data_tests:
+          - not_in_future:
+              config:
+                severity: warn
+      - name: currency
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["USD"]
+      - name: invoice_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["paid", "open", "void", "uncollectible"]
+
+  - name: stg_billing__payments
+    description: Payment attempts (one invoice can have a failed then a succeeded attempt).
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: invoice_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_billing__invoices')
+                field: invoice_id
+              config:
+                severity: warn
+      - name: amount_cents
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["card", "ach", "wire"]
+      - name: payment_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["succeeded", "failed", "refunded"]

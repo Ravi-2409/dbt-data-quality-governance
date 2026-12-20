@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: fct_product_events
+    description: Attributable product events. Incremental (load-time watermark + merge).
+    access: protected
+    data_tests:
+      - row_count_anomaly:
+          arguments:
+            date_column: event_date
+            lookback_days: 28
+            z_threshold: 3
+          config:
+            severity: warn
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_accounts')
+                field: account_id
+      - name: event_category
+        data_tests: [not_null]
+      - name: occurred_at
+        data_tests:
+          - not_in_future
+
+  - name: fct_account_activity_daily
+    description: >
+      Daily activity per account (events, active users, core actions). Incremental
+      delete+insert with an event-time lookback window for late data.
+    access: public
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["account_id", "activity_date"]
+    columns:
+      - name: events
+        data_tests: [is_positive]

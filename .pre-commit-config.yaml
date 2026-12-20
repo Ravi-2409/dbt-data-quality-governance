@@ -1,0 +1,39 @@
+# Install once:  pip install pre-commit && pre-commit install
+# Run on all:    pre-commit run --all-files
+# Hooks run on staged files at `git commit`, catching style issues before CI does.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--unsafe] # dbt YAML may contain jinja
+      - id: check-added-large-files
+        args: [--maxkb=500] # no data dumps in git
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 3.2.5
+    hooks:
+      - id: sqlfluff-lint
+        files: ^dbt/(models|tests/singular|analyses)/.*\.sql$
+      - id: sqlfluff-fix
+        stages: [manual] # run explicitly: pre-commit run sqlfluff-fix --hook-stage manual
+        files: ^dbt/(models|tests/singular|analyses)/.*\.sql$
+
+  - repo: local
+    hooks:
+      - id: data-contracts
+        name: validate data contracts
+        entry: env PYTHONPATH=src python -m saas_dq validate-contracts contracts
+        language: system
+        files: ^contracts/.*\.yml$
+        pass_filenames: false

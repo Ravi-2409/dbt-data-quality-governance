@@ -1,0 +1,78 @@
+# Observability suite run by `python -m saas_dq run` (make dq).
+# Tables are LOGICAL names (schema.table); the runner maps them to the physical schema
+# of the dbt target (dev_marts, ci_marts, marts...) - see src/saas_dq/config.py.
+# Results are appended to observability.dq_results.
+
+checks:
+  # ---- freshness (timeliness) ------------------------------------------------------
+  - name: raw_invoices_freshness
+    type: freshness
+    table: raw.billing_invoices
+    column: _loaded_at
+    warn_after_hours: 24
+    error_after_hours: 48
+  - name: raw_events_freshness
+    type: freshness
+    table: raw.product_events
+    column: _loaded_at
+    warn_after_hours: 6
+    error_after_hours: 24
+  - name: fct_product_events_freshness
+    type: freshness
+    table: marts.fct_product_events
+    column: loaded_at
+    warn_after_hours: 6
+    error_after_hours: 24
+
+  # ---- volume (z-score on daily row counts) ------------------------------------------
+  - name: raw_events_daily_volume
+    type: volume
+    table: raw.product_events
+    date_column: occurred_at
+    lookback_days: 28
+    warn_z: 2.5
+    fail_z: 4.0
+    min_history_days: 7
+  - name: fct_events_daily_volume_same_weekday
+    type: volume
+    table: marts.fct_product_events
+    date_column: event_date
+    lookback_days: 42
+    warn_z: 2.5
+    fail_z: 4.0
+    min_history_days: 4
+    same_weekday: true
+
+  # ---- null-rate drift (completeness) ---------------------------------------------------
+  - name: raw_events_platform_null_drift
+    type: null_rate_drift
+    table: raw.product_events
+    column: platform
+    date_column: occurred_at
+    recent_days: 1
+    baseline_days: 14
+    max_abs_increase: 0.05
+  - name: raw_events_account_null_drift
+    type: null_rate_drift
+    table: raw.product_events
+    column: account_id
+    date_column: occurred_at
+    recent_days: 1
+    baseline_days: 14
+    max_abs_increase: 0.05
+
+  # ---- schema change (schema) ---------------------------------------------------------
+  - name: raw_events_schema
+    type: schema_change
+    table: raw.product_events
+  - name: raw_invoices_schema
+    type: schema_change
+    table: raw.billing_invoices
+  - name: fct_invoices_schema
+    type: schema_change
+    table: marts.fct_invoices
+
+# Data contracts: every rule in these files becomes a check result.
+contracts:
+  - contracts/fct_invoices.yml
+  - contracts/dim_accounts.yml

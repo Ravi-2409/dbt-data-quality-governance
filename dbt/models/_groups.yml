@@ -1,0 +1,20 @@
+version: 2
+
+# Groups give every model an accountable OWNER (data governance: ownership).
+# Model `access` controls who may ref() a model:
+#   private   -> only models in the same group
+#   protected -> any model in this project (default)
+#   public    -> also other dbt projects (dbt Mesh) - treat it as a published API
+groups:
+  - name: core
+    owner:
+      name: Data Platform Team
+      email: data-platform@example.com
+  - name: finance
+    owner:
+      name: Finance Analytics
+      email: finance-analytics@example.com
+  - name: product
+    owner:
+      name: Product Analytics
+      email: product-analytics@example.com

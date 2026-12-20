@@ -1,0 +1,52 @@
+# SQL linting for the dbt project. The jinja templater (with dbt builtins) is used
+# instead of the dbt templater so linting needs no warehouse connection - fast enough
+# for pre-commit. Trade-off: ref()/source() render as plain names, which is fine for
+# style rules. Docs: docs/10-ci-cd-for-data.md
+[sqlfluff]
+dialect = duckdb
+templater = jinja
+max_line_length = 100
+# LT05 long lines are handled by max_line_length; ST06 (column order) is noisy for marts
+exclude_rules = ST06, AM04, RF04
+large_file_skip_byte_limit = 40000
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = dbt/macros
+library_path = .sqlfluff_libs
+
+[sqlfluff:templater:jinja:context]
+target = {"name": "dev", "schema": "dev"}
+
+[sqlfluff:indentation]
+tab_space_size = 4
+indented_joins = False
+indented_using_on = True
+implicit_indents = allow
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.types]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:layout.commas]
+line_position = trailing
+
+[sqlfluff:rules:aliasing.table]
+aliasing = explicit
+
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit
+
+[sqlfluff:rules:ambiguous.column_references]
+group_by_and_order_by_style = implicit

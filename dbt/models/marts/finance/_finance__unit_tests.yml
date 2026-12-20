@@ -1,0 +1,34 @@
+version: 2
+
+# dbt unit tests (dbt >= 1.8): test the LOGIC of a model with tiny, hand-written
+# inputs and expected outputs - no real data, runs in milliseconds, catches logic
+# regressions before they touch a table. Run: dbt test -s test_type:unit
+unit_tests:
+  - name: test_mrr_movement_classification
+    description: Every MRR movement type is classified correctly, inactive tail dropped.
+    model: fct_mrr_account_monthly
+    given:
+      - input: ref('int_mrr__account_months')
+        rows:
+          # acc_a: new -> expansion -> contraction -> retained -> churn -> reactivation
+          - {account_id: acc_a, month_start: 2026-01-01, mrr_usd: 100}
+          - {account_id: acc_a, month_start: 2026-02-01, mrr_usd: 150}
+          - {account_id: acc_a, month_start: 2026-03-01, mrr_usd: 120}
+          - {account_id: acc_a, month_start: 2026-04-01, mrr_usd: 120}
+          - {account_id: acc_a, month_start: 2026-05-01, mrr_usd: 0}
+          - {account_id: acc_a, month_start: 2026-06-01, mrr_usd: 0}
+          - {account_id: acc_a, month_start: 2026-07-01, mrr_usd: 90}
+    expect:
+      rows:
+        - {account_id: acc_a, month_start: 2026-01-01, movement_type: new,
+           mrr_change_usd: 100}
+        - {account_id: acc_a, month_start: 2026-02-01, movement_type: expansion,
+           mrr_change_usd: 50}
+        - {account_id: acc_a, month_start: 2026-03-01, movement_type: contraction,
+           mrr_change_usd: -30}
+        - {account_id: acc_a, month_start: 2026-04-01, movement_type: retained,
+           mrr_change_usd: 0}
+        - {account_id: acc_a, month_start: 2026-05-01, movement_type: churn,
+           mrr_change_usd: -120}
+        - {account_id: acc_a, month_start: 2026-07-01, movement_type: reactivation,
+           mrr_change_usd: 90}

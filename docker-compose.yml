@@ -1,0 +1,17 @@
+# One container that runs the full pipeline and serves the dbt docs site.
+#   docker compose up --build          -> pipeline + tests, then exits
+#   docker compose run --rm --service-ports pipeline make docs-serve   -> localhost:8080
+services:
+  pipeline:
+    build: .
+    image: saas-dbt-dq:local
+    environment:
+      DBT_TARGET: dev
+      DUCKDB_PATH: /app/warehouse/saas.duckdb
+    volumes:
+      - warehouse:/app/warehouse # keep the DuckDB file between runs
+    ports:
+      - "8080:8080"
+
+volumes:
+  warehouse:

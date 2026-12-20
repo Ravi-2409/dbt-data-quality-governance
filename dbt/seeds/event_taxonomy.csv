@@ -1,0 +1,7 @@
+event_name,event_category,is_core_action
+login,engagement,false
+view_dashboard,engagement,false
+create_report,value,true
+export_csv,value,true
+invite_user,growth,true
+api_call,integration,true

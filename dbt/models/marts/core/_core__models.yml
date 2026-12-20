@@ -1,0 +1,161 @@
+version: 2
+
+models:
+  - name: dim_accounts
+    description: >
+      Conformed account dimension, one row per account. PII is masked
+      (`email_hash`, `email_masked`); the raw email never leaves staging.
+    access: public
+    config:
+      contract:
+        enforced: true # build fails if names/types drift from this YAML
+      meta:
+        owner: data-platform
+        contains_pii: true
+        pii_handling: masked
+    constraints:
+      - type: primary_key # enforced by DuckDB; metadata-only on Snowflake/BigQuery
+        columns: [account_id]
+    columns:
+      - name: account_id
+        data_type: varchar
+        description: "{{ doc('account_id') }}"
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: account_name
+        data_type: varchar
+      - name: email_hash
+        data_type: varchar
+        description: md5 of the normalized email - joinable for dedup, not readable.
+        meta:
+          classification: pii
+          masking: hash
+      - name: email_masked
+        data_type: varchar
+        description: Partially masked email (a***@domain) for support tooling.
+        meta:
+          classification: pii
+          masking: partial
+      - name: country_code
+        data_type: varchar
+        description: ISO 3166-1 alpha-2, NULL when the upstream spelling is unknown.
+      - name: region
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["AMER", "EMEA", "APAC", "LATAM", "UNKNOWN"]
+      - name: industry
+        data_type: varchar
+        data_tests: [not_null]
+      - name: segment
+        data_type: varchar
+      - name: created_at
+        data_type: timestamp
+      - name: first_subscription_at
+        data_type: timestamp
+      - name: is_current_customer
+        data_type: boolean
+      - name: updated_at
+        data_type: timestamp
+
+  - name: dim_plans
+    description: Plan catalog with the price normalized to a monthly amount per seat.
+    access: public
+    columns:
+      - name: plan_id
+        data_tests: [unique, not_null]
+
+  - name: dim_subscriptions_history
+    description: SCD Type 2 subscription history built from snap_app__subscriptions.
+    access: protected
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["subscription_id", "valid_from"]
+      - expression_is_true:
+          arguments:
+            expression: "valid_to is null or valid_to > valid_from"
+    columns:
+      - name: subscription_version_id
+        data_tests: [unique, not_null]
+
+  - name: fct_invoices
+    description: >
+      One row per valid invoice (quarantined rows excluded). Incremental (merge on
+      invoice_id) so status changes such as open -> paid update in place.
+    access: public
+    config:
+      contract:
+        enforced: true
+      meta:
+        owner: finance-analytics
+        sla_freshness_hours: 24
+    columns:
+      - name: invoice_id
+        data_type: varchar
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: subscription_id
+        data_type: varchar
+      - name: account_id
+        data_type: varchar
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_accounts')
+                field: account_id
+      - name: plan_id
+        data_type: varchar
+      - name: invoice_date
+        data_type: date
+        data_tests:
+          - not_in_future
+      - name: period_start
+        data_type: date
+      - name: period_end
+        data_type: date
+      - name: billing_months
+        data_type: integer
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [1, 12]
+                quote: false
+      - name: amount_cents
+        data_type: bigint
+        data_tests:
+          - is_positive:
+              arguments:
+                allow_zero: true
+      - name: amount_usd
+        data_type: decimal(18,2)
+      - name: currency
+        data_type: varchar
+      - name: invoice_status
+        data_type: varchar
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["paid", "open", "void", "uncollectible"]
+      - name: updated_at
+        data_type: timestamp
+      - name: loaded_at
+        data_type: timestamp
+
+  - name: fct_payments
+    description: Valid payment attempts. Incremental (merge on payment_id).
+    access: protected
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: invoice_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_invoices')
+                field: invoice_id
+      - name: amount_cents
+        data_tests: [not_null, is_positive]

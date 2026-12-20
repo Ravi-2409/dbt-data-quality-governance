@@ -1,0 +1,23 @@
+version: 2
+
+unit_tests:
+  - name: test_subscription_status_is_normalized
+    description: Messy upstream status spellings map to one vocabulary; bad dates flagged.
+    model: stg_app__subscriptions
+    given:
+      - input: source('app', 'subscriptions')
+        rows:
+          - {subscription_id: s1, status: "Active", updated_at: "2026-01-01 00:00:00",
+             started_at: "2026-01-01 00:00:00", canceled_at: "", seats: "3",
+             _loaded_at: "2026-01-02 00:00:00"}
+          - {subscription_id: s2, status: "cancelled", updated_at: "2026-01-01 00:00:00",
+             started_at: "2026-01-10 00:00:00", canceled_at: "2026-01-05 00:00:00",
+             seats: "1", _loaded_at: "2026-01-02 00:00:00"}
+          # older duplicate of s1: must be dropped by the dedupe
+          - {subscription_id: s1, status: "trialing", updated_at: "2025-12-01 00:00:00",
+             started_at: "2026-01-01 00:00:00", canceled_at: "", seats: "3",
+             _loaded_at: "2026-01-01 00:00:00"}
+    expect:
+      rows:
+        - {subscription_id: s1, status: active, has_invalid_dates: false}
+        - {subscription_id: s2, status: canceled, has_invalid_dates: true}

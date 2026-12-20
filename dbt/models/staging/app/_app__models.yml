@@ -1,0 +1,97 @@
+version: 2
+
+models:
+  - name: stg_app__accounts
+    description: "{{ doc('stg_app__accounts') }}"
+    columns:
+      - name: account_id
+        description: "{{ doc('account_id') }}"
+        data_tests:
+          - unique
+          - not_null
+      - name: email
+        description: >
+          Billing contact email, lower-cased and trimmed. Invalid emails are set to NULL.
+          PII: never exposed unmasked in marts.
+        meta:
+          classification: pii
+        data_tests:
+          - matches_regex:
+              arguments:
+                regex: "[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]+"
+          # Completeness with thresholds: warn on any null, fail if more than 20.
+          - not_null:
+              config:
+                severity: error
+                warn_if: ">0"
+                error_if: ">20"
+      - name: country_alias
+        description: Upper-cased country spelling as entered (mapped to ISO-2 downstream).
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('country_codes')
+                field: alias
+              config:
+                severity: warn
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["smb", "mid_market", "enterprise"]
+      - name: created_at
+        data_tests:
+          - not_null
+          - not_in_future
+
+  - name: stg_app__plans
+    description: Price book, one row per plan.
+    columns:
+      - name: plan_id
+        data_tests: [unique, not_null]
+      - name: billing_period
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["monthly", "annual"]
+      - name: price_per_seat_cents
+        data_tests:
+          - is_positive
+
+  - name: stg_app__subscriptions
+    description: Latest version of every subscription, with normalized status.
+    data_tests:
+      # Logical validity: a subscription cannot end before it starts. warn, not error:
+      # the row is still real revenue history; analysts need to see it.
+      - expression_is_true:
+          arguments:
+            expression: "not has_invalid_dates"
+          config:
+            severity: warn
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_app__accounts')
+                field: account_id
+              config:
+                severity: warn # 3 known orphans upstream, filtered out in marts
+      - name: plan_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_app__plans')
+                field: plan_id
+      - name: status
+        description: "{{ doc('subscription_status') }}"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["active", "canceled", "past_due", "trialing"]
+      - name: seats
+        data_tests:
+          - is_positive

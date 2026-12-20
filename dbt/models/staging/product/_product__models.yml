@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_product__events
+    description: Deduplicated product events (first arrival of each event_id wins).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: account_id
+        description: NULL for anonymous/broken events (~2%); dropped in marts.
+        data_tests:
+          - not_null:
+              config:
+                severity: warn
+      - name: event_name
+        description: Lower-cased event name; must exist in the tracking plan.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('event_taxonomy')
+                field: event_name
+      - name: platform
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["web", "ios", "android", "api"]
+      - name: occurred_at
+        data_tests:
+          - not_in_future:
+              arguments:
+                tolerance_hours: 1
+              config:
+                severity: warn

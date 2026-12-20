@@ -1,0 +1,73 @@
+# Data contract: what the finance team promises to every consumer of fct_invoices.
+# Validated two ways:
+#   1. the document itself  -> python -m saas_dq validate-contracts contracts/
+#   2. the data             -> python -m saas_dq run   (rules below become checks)
+# dbt's model contract (models/marts/core/_core__models.yml) enforces the SHAPE at
+# build time; this file adds semantics, ownership and SLAs. See docs/05.
+apiVersion: v1
+kind: DataContract
+id: lumen.finance.fct_invoices
+info:
+  title: Invoices fact table
+  version: 1.2.0 # MAJOR = breaking change (rename/remove/type), MINOR = additive
+  owner: finance-analytics
+  contact: finance-analytics@example.com
+  description: One row per valid invoice. Quarantined records are excluded.
+dataset:
+  table: marts.fct_invoices
+  grain: one row per invoice_id
+  update_frequency: hourly
+columns:
+  - name: invoice_id
+    type: varchar
+    required: true
+    unique: true
+    pattern: "inv_[0-9]{7}"
+    description: Billing-system invoice identifier.
+  - name: account_id
+    type: varchar
+    required: true
+    pattern: "acc_[0-9]{5}"
+  - name: subscription_id
+    type: varchar
+    required: true
+  - name: invoice_date
+    type: date
+    required: true
+  - name: period_start
+    type: date
+    required: true
+  - name: period_end
+    type: date
+    required: true
+  - name: billing_months
+    type: integer
+    allowed_values: [1, 12]
+  - name: amount_cents
+    type: bigint
+    required: true
+    min: 0
+  - name: amount_usd
+    type: decimal(18,2)
+    required: true
+    min: 0
+    max: 1000000
+  - name: currency
+    type: varchar
+    allowed_values: ["USD"]
+  - name: invoice_status
+    type: varchar
+    required: true
+    allowed_values: ["paid", "open", "void", "uncollectible"]
+  - name: plan_id
+    type: varchar
+  - name: updated_at
+    type: timestamp
+  - name: loaded_at
+    type: timestamp
+    required: true
+sla:
+  freshness:
+    column: loaded_at
+    max_age_hours: 48
+  min_row_count: 1000

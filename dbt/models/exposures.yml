@@ -1,0 +1,47 @@
+version: 2
+
+# Exposures declare DOWNSTREAM consumers that live outside dbt. They appear in the
+# lineage graph, so "what breaks if I change fct_invoices?" has an answer, and
+# `dbt build --select +exposure:executive_saas_dashboard` rebuilds exactly what a
+# dashboard needs.
+exposures:
+  - name: executive_saas_dashboard
+    label: Executive SaaS KPIs
+    type: dashboard
+    maturity: high
+    url: https://bi.example.com/dashboards/saas-kpis
+    description: Monthly MRR/ARR, MRR bridge and churn for the leadership meeting.
+    depends_on:
+      - ref('rpt_saas_metrics_monthly')
+      - ref('dim_accounts')
+    owner:
+      name: Finance Analytics
+      email: finance-analytics@example.com
+
+  - name: churn_prediction_features
+    label: Churn model feature pipeline
+    type: ml
+    maturity: medium
+    description: >
+      Weekly training job for the churn-risk model. Features: activity trends from
+      fct_account_activity_daily, MRR movements, plan and segment.
+    depends_on:
+      - ref('fct_account_activity_daily')
+      - ref('fct_mrr_account_monthly')
+      - ref('dim_accounts')
+    owner:
+      name: Data Science
+      email: data-science@example.com
+
+  - name: dq_observability_report
+    label: Data quality scorecard
+    type: analysis
+    maturity: low
+    description: Python observability layer (src/saas_dq) reading marts and contracts.
+    depends_on:
+      - ref('fct_invoices')
+      - ref('dim_accounts')
+      - ref('fct_product_events')
+    owner:
+      name: Data Platform Team
+      email: data-platform@example.com

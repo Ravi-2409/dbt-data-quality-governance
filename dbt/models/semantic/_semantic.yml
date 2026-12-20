@@ -1,0 +1,111 @@
+version: 2
+
+# dbt Semantic Layer definitions (MetricFlow). Metrics are defined ONCE here and every
+# consumer (BI, notebooks, LLM apps) queries them through the semantic layer instead
+# of re-implementing SUM/CASE logic. dbt-core validates these definitions at parse
+# time; querying them needs MetricFlow (`mf query --metrics mrr --group-by ...`) or
+# dbt Cloud. See docs/09-semantic-layer-and-saas-metrics.md.
+
+models:
+  - name: metricflow_time_spine
+    description: One row per day; the time spine MetricFlow joins metrics onto.
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+        data_tests: [unique, not_null]
+
+semantic_models:
+  - name: account_mrr
+    description: Account x month MRR with movement classification.
+    model: ref('fct_mrr_account_monthly')
+    defaults:
+      agg_time_dimension: month_start
+    entities:
+      - name: account_month
+        type: primary
+        expr: account_month_id
+      - name: account
+        type: foreign
+        expr: account_id
+    dimensions:
+      - name: month_start
+        type: time
+        type_params:
+          time_granularity: month
+      - name: movement_type
+        type: categorical
+    measures:
+      - name: mrr_usd
+        description: Sum of MRR. Semi-additive in reality; only sum within a month.
+        agg: sum
+      - name: mrr_change_usd
+        agg: sum
+      - name: active_customers
+        agg: sum
+        expr: case when is_active_customer then 1 else 0 end
+      - name: churned_customers
+        agg: sum
+        expr: case when movement_type = 'churn' then 1 else 0 end
+      - name: starting_customers
+        agg: sum
+        expr: case when previous_mrr_usd > 0 then 1 else 0 end
+
+  - name: accounts
+    description: Account dimension for slicing metrics.
+    model: ref('dim_accounts')
+    entities:
+      - name: account
+        type: primary
+        expr: account_id
+    dimensions:
+      - name: segment
+        type: categorical
+      - name: region
+        type: categorical
+      - name: industry
+        type: categorical
+
+metrics:
+  - name: mrr
+    label: MRR
+    description: Monthly recurring revenue (USD).
+    type: simple
+    type_params:
+      measure: mrr_usd
+
+  - name: arr
+    label: ARR
+    description: Annual run-rate = MRR x 12.
+    type: derived
+    type_params:
+      expr: mrr * 12
+      metrics:
+        - name: mrr
+
+  - name: active_customers
+    label: Active customers
+    type: simple
+    type_params:
+      measure: active_customers
+
+  - name: logo_churn_rate
+    label: Logo churn rate
+    description: Churned customers / customers at the start of the month.
+    type: ratio
+    type_params:
+      numerator: churned_customers
+      denominator: starting_customers
+
+  - name: churned_customers
+    label: Churned customers
+    type: simple
+    type_params:
+      measure: churned_customers
+
+  - name: starting_customers
+    label: Starting customers
+    type: simple
+    type_params:
+      measure: starting_customers

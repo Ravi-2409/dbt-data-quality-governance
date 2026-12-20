@@ -1,0 +1,97 @@
+version: 2
+
+# Sources declare tables that dbt did NOT build. They give us:
+#   - source() references -> lineage starts at the raw table, not at a string
+#   - freshness SLAs      -> `dbt source freshness` (docs/06-data-observability.md)
+#   - source-level tests  -> detect upstream problems before transforming them
+sources:
+  - name: app
+    description: >
+      Replica of the production application database (Postgres) landed by the EL tool
+      (here: src/saas_dq/ingest.py). Append-only, every column is VARCHAR, plus
+      `_loaded_at` / `_batch_id` metadata columns.
+    schema: raw
+    config:
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 24, period: hour}
+        error_after: {count: 48, period: hour}
+      meta:
+        owner: platform-team
+        system_of_record: app-postgres
+    tables:
+      - name: accounts
+        identifier: app_accounts
+        description: One row per account *version* (customer organisation).
+        columns:
+          - name: account_id
+            data_tests:
+              - not_null
+          - name: email
+            description: Billing contact email. PII.
+            meta:
+              classification: pii
+      - name: plans
+        identifier: app_plans
+        description: Price book. One row per plan (tier x billing period).
+        config:
+          freshness: null # static catalog: no freshness SLA
+      - name: subscriptions
+        identifier: app_subscriptions
+        description: One row per subscription version.
+        columns:
+          - name: subscription_id
+            data_tests:
+              - not_null
+          - name: account_id
+            description: >
+              Upstream has no FK constraint; orphans are expected and reported as a
+              warning (see relationships test in staging).
+
+  - name: billing
+    description: Billing provider export (Stripe-like). Append-only.
+    schema: raw
+    config:
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 24, period: hour}
+        error_after: {count: 48, period: hour}
+      meta:
+        owner: finance-systems
+    tables:
+      - name: invoices
+        identifier: billing_invoices
+        columns:
+          - name: invoice_id
+            data_tests:
+              - not_null
+      - name: payments
+        identifier: billing_payments
+        columns:
+          - name: payment_id
+            data_tests:
+              - not_null
+
+  - name: product
+    description: Product analytics event stream (client SDKs, at-least-once delivery).
+    schema: raw
+    config:
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: {count: 6, period: hour}
+        error_after: {count: 24, period: hour}
+      meta:
+        owner: product-engineering
+    tables:
+      - name: events
+        identifier: product_events
+        data_tests:
+          # Volume monitoring directly on the source. warn: an anomaly should page a
+          # human, not block every downstream model.
+          - row_count_anomaly:
+              arguments:
+                date_column: try_cast(occurred_at as timestamp)
+                lookback_days: 28
+                z_threshold: 3
+              config:
+                severity: warn

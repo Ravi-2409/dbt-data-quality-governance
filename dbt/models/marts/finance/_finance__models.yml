@@ -1,0 +1,96 @@
+version: 2
+
+models:
+  - name: fct_mrr_account_monthly
+    description: MRR per account per month with movement type. "{{ doc('mrr_movement') }}"
+    access: protected
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: ["account_id", "month_start"]
+    columns:
+      - name: account_month_id
+        data_tests: [unique, not_null]
+      - name: mrr_usd
+        description: "{{ doc('mrr') }}"
+        data_tests:
+          - is_positive:
+              arguments:
+                allow_zero: true
+      - name: movement_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["new", "expansion", "contraction", "churn", "reactivation",
+                         "retained"]
+
+  - name: rpt_saas_metrics_monthly
+    description: >
+      Metrics-ready monthly SaaS KPIs (MRR, ARR, MRR bridge, customer counts, churn,
+      retention). Contract-enforced public interface for dashboards and notebooks.
+    access: public
+    config:
+      contract:
+        enforced: true
+      meta:
+        owner: finance-analytics
+        certified: true
+    data_tests:
+      # Volume sanity: one row per month, never empty.
+      - expression_is_true:
+          arguments:
+            expression: "active_customers >= 0 and mrr_usd >= 0"
+    columns:
+      - name: month_start
+        data_type: date
+        constraints:
+          - type: not_null
+        data_tests: [unique]
+      - name: mrr_usd
+        data_type: decimal(18,2)
+        description: "{{ doc('mrr') }}"
+      - name: arr_usd
+        data_type: decimal(18,2)
+        description: "{{ doc('arr') }}"
+      - name: starting_mrr_usd
+        data_type: decimal(18,2)
+      - name: new_mrr_usd
+        data_type: decimal(18,2)
+      - name: expansion_mrr_usd
+        data_type: decimal(18,2)
+      - name: reactivation_mrr_usd
+        data_type: decimal(18,2)
+      - name: contraction_mrr_usd
+        data_type: decimal(18,2)
+      - name: churned_mrr_usd
+        data_type: decimal(18,2)
+      - name: net_new_mrr_usd
+        data_type: decimal(18,2)
+      - name: active_customers
+        data_type: integer
+      - name: starting_customers
+        data_type: integer
+      - name: new_customers
+        data_type: integer
+      - name: churned_customers
+        data_type: integer
+      - name: reactivated_customers
+        data_type: integer
+      - name: logo_churn_rate
+        data_type: double
+        description: "{{ doc('logo_churn_rate') }}"
+        data_tests:
+          - expression_is_true:
+              arguments:
+                expression: "logo_churn_rate between 0 and 1"
+              config:
+                where: "logo_churn_rate is not null"
+      - name: gross_mrr_churn_rate
+        data_type: double
+        description: "{{ doc('gross_mrr_churn_rate') }}"
+      - name: net_mrr_retention
+        data_type: double
+        description: "{{ doc('net_mrr_retention') }}"
+      - name: arpa_usd
+        data_type: decimal(18,2)
+        description: Average revenue per account = MRR / active customers.

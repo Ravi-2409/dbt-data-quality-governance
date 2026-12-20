@@ -1,0 +1,80 @@
+# dbt project for the fictional SaaS company "Lumen Metrics".
+# Docs: docs/02-dbt-fundamentals-and-project-structure.md
+name: saas_analytics
+version: "1.0.0"
+config-version: 2
+require-dbt-version: [">=1.9.0", "<2.0.0"]
+
+profile: saas_analytics
+
+flags:
+  send_anonymous_usage_stats: false # no telemetry calls (offline-friendly CI)
+  partial_parse: true
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+analysis-paths: ["analyses"]
+
+target-path: target
+clean-targets: ["target", "dbt_packages", "logs"]
+
+# Variables can be overridden at run time: dbt build --vars '{mrr_start_month: 2026-01-01}'
+vars:
+  # Months before this are excluded from MRR reporting (null = use first invoice).
+  mrr_start_month: null
+  # Late-arriving data window (days) used by incremental event models.
+  events_lookback_days: 3
+
+# Audit trail: every invocation appends its node results to observability.dbt_run_results
+on-run-end:
+  - "{{ log_run_results(results) }}"
+
+seeds:
+  saas_analytics:
+    +schema: reference
+    +docs:
+      node_color: "#8c8c8c"
+
+models:
+  saas_analytics:
+    # Defaults; individual folders/models override them.
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +schema: staging
+      +materialized: view
+      +docs:
+        node_color: "#4e79a7"
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+      +docs:
+        node_color: "#f28e2b"
+    marts:
+      +schema: marts
+      +materialized: table
+      +docs:
+        node_color: "#59a14f"
+      core:
+        +group: core
+      finance:
+        +group: finance
+      product:
+        +group: product
+    semantic:
+      +schema: marts
+      +materialized: table
+
+snapshots:
+  saas_analytics:
+    +schema: snapshots
+
+data_tests:
+  saas_analytics:
+    # Store failing rows of every test in <target>_dbt_test__audit for debugging.
+    +store_failures: true
+    +schema: dbt_test__audit

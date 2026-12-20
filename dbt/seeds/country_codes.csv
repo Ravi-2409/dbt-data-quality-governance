@@ -1,0 +1,16 @@
+alias,iso2,country_name,region
+US,US,United States,AMER
+USA,US,United States,AMER
+UNITED STATES,US,United States,AMER
+GB,GB,United Kingdom,EMEA
+UK,GB,United Kingdom,EMEA
+GBR,GB,United Kingdom,EMEA
+DE,DE,Germany,EMEA
+DEU,DE,Germany,EMEA
+GERMANY,DE,Germany,EMEA
+FR,FR,France,EMEA
+IN,IN,India,APAC
+CA,CA,Canada,AMER
+AU,AU,Australia,APAC
+BR,BR,Brazil,LATAM
+JP,JP,Japan,APAC

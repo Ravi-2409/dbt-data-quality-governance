@@ -1,0 +1,41 @@
+version: 2
+
+seeds:
+  - name: country_codes
+    description: >
+      Small, static reference table mapping messy country spellings (aliases) found in
+      the app database to ISO 3166-1 alpha-2 codes. Seeds are for exactly this kind of
+      data: tiny, slowly changing, version-controlled - NOT for loading raw data.
+    config:
+      column_types:
+        alias: varchar
+        iso2: varchar
+        country_name: varchar
+        region: varchar
+    columns:
+      - name: alias
+        description: Upper-cased, trimmed spelling as it may appear upstream.
+        data_tests:
+          - unique
+          - not_null
+      - name: iso2
+        data_tests:
+          - not_null
+      - name: region
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["AMER", "EMEA", "APAC", "LATAM"]
+
+  - name: event_taxonomy
+    description: Approved product event names and their business category (tracking plan).
+    config:
+      column_types:
+        event_name: varchar
+        event_category: varchar
+        is_core_action: boolean
+    columns:
+      - name: event_name
+        data_tests:
+          - unique
+          - not_null

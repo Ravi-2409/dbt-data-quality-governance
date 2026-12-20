@@ -1,0 +1,134 @@
+# CI for the analytics engineering project. Free-tier friendly: everything runs on
+# DuckDB inside the runner, no warehouse credentials needed.
+#
+#   lint       ruff + sqlfluff + data-contract lint          (fast feedback)
+#   test       pytest for the Python data-quality layer
+#   dbt-build  full pipeline: generate -> load -> dbt build -> freshness -> docs -> DQ
+#   slim-ci    PRs only: build ONLY modified models and their children
+#              (state:modified+), deferring unchanged parents to a "prod" build of
+#              the base branch. Explained in docs/10-ci-cd-for-data.md.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  DO_NOT_TRACK: "1"
+  PYTHONPATH: ${{ github.workspace }}/src
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Python lint
+        run: |
+          ruff check src scripts tests
+          ruff format --check src scripts tests
+      - name: SQL lint (sqlfluff, jinja templater - no warehouse needed)
+        run: sqlfluff lint dbt/models dbt/tests/singular dbt/analyses
+      - name: Data contract lint
+        run: python -m saas_dq validate-contracts contracts
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  dbt-build:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    env:
+      DBT_TARGET: ci
+      DUCKDB_PATH: ${{ github.workspace }}/warehouse/ci.duckdb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Generate + load raw data (day 1)
+        run: |
+          python scripts/generate_data.py --batch 1
+          python scripts/generate_data.py --batch 2
+          python -m saas_dq.ingest --batch 1 --reset
+      - name: dbt build (seeds, models, snapshot, tests in DAG order)
+        run: dbt build --project-dir dbt --profiles-dir dbt --target ci
+      - name: Source freshness
+        run: dbt source freshness --project-dir dbt --profiles-dir dbt --target ci
+      - name: Docs (catalog + manifest)
+        run: dbt docs generate --project-dir dbt --profiles-dir dbt --target ci
+      - name: Python observability + data contracts
+        run: python -m saas_dq run --target ci
+      - name: Day 2 - incremental models + snapshot on new data
+        run: |
+          python -m saas_dq.ingest --batch 2
+          dbt build --project-dir dbt --profiles-dir dbt --target ci
+          python -m saas_dq run --target ci --fail-on never
+      - name: Upload dbt artifacts (manifest = the "state" for slim CI)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts
+          path: |
+            dbt/target/manifest.json
+            dbt/target/run_results.json
+            dbt/target/catalog.json
+          retention-days: 14
+
+  slim-ci:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    env:
+      DUCKDB_PATH: ${{ github.workspace }}/warehouse/slim.duckdb
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Load raw data
+        run: |
+          python scripts/generate_data.py --batch 1
+          python -m saas_dq.ingest --batch 1 --reset
+      - name: Build the BASE branch as "production" and keep its manifest
+        # On a real warehouse you would download the production manifest.json
+        # (artifact store / dbt Cloud) instead of rebuilding prod here.
+        run: |
+          git worktree add "$RUNNER_TEMP/base" "origin/${{ github.base_ref }}"
+          if [ -f "$RUNNER_TEMP/base/dbt/dbt_project.yml" ]; then
+            dbt build --project-dir "$RUNNER_TEMP/base/dbt" --profiles-dir dbt \
+              --target prod --target-path "$RUNNER_TEMP/prod-state"
+          fi
+      - name: Slim CI - build modified models and everything downstream
+        run: |
+          if [ -f "$RUNNER_TEMP/prod-state/manifest.json" ]; then
+            dbt build --project-dir dbt --profiles-dir dbt --target ci \
+              --select state:modified+ --defer --state "$RUNNER_TEMP/prod-state"
+          else
+            echo "No base manifest (first PR?) - running a full build"
+            dbt build --project-dir dbt --profiles-dir dbt --target ci
+          fi

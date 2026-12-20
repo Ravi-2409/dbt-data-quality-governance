@@ -1,0 +1,22 @@
+# SCD Type 2 snapshot (YAML snapshot syntax, dbt >= 1.9).
+#
+# On every `dbt snapshot` / `dbt build`, dbt compares the current state of each
+# subscription with the latest stored version:
+#   - updated_at changed  -> close the old version (set dbt_valid_to) and insert a new one
+#   - new subscription    -> insert with dbt_valid_from = updated_at, dbt_valid_to = null
+# The app database only keeps the CURRENT state; this table is the only place where
+# "which plan/seat count did they have on date X" survives. Snapshots are not
+# rebuildable: back them up and never --full-refresh them casually.
+snapshots:
+  - name: snap_app__subscriptions
+    relation: ref('stg_app__subscriptions')
+    description: SCD2 history of subscriptions (plan, seats, status changes).
+    config:
+      unique_key: subscription_id
+      strategy: timestamp # alternative: check (compare a list of columns)
+      updated_at: updated_at
+      hard_deletes: invalidate # a subscription removed upstream gets its version closed
+    columns:
+      - name: subscription_id
+        data_tests:
+          - not_null

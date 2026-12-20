@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: DataContract
+id: lumen.core.dim_accounts
+info:
+  title: Account dimension
+  version: 2.0.0 # 2.0.0: raw `email` removed in favour of masked columns (breaking)
+  owner: data-platform
+  contact: data-platform@example.com
+  description: Conformed customer dimension; PII masked at build time.
+dataset:
+  table: marts.dim_accounts
+  grain: one row per account_id
+columns:
+  - name: account_id
+    type: varchar
+    required: true
+    unique: true
+    pattern: "acc_[0-9]{5}"
+  - name: account_name
+    type: varchar
+    required: true
+    classification: confidential
+  - name: email_hash
+    type: varchar
+    classification: pii
+    masking: hash
+    pattern: "[0-9a-f]{32}"
+  - name: email_masked
+    type: varchar
+    classification: pii
+    masking: partial
+    pattern: "[a-z0-9]\\*\\*\\*@.+"
+  - name: country_code
+    type: varchar
+    pattern: "[A-Z]{2}"
+  - name: region
+    type: varchar
+    required: true
+    allowed_values: ["AMER", "EMEA", "APAC", "LATAM", "UNKNOWN"]
+  - name: industry
+    type: varchar
+    required: true
+  - name: segment
+    type: varchar
+    required: true
+    allowed_values: ["smb", "mid_market", "enterprise"]
+  - name: created_at
+    type: timestamp
+    required: true
+  - name: first_subscription_at
+    type: timestamp
+  - name: is_current_customer
+    type: boolean
+    required: true
+  - name: updated_at
+    type: timestamp
+sla:
+  min_row_count: 100
